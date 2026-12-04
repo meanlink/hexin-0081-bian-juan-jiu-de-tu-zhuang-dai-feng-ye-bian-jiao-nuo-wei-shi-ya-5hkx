@@ -34,3 +34,15 @@ curl -fsS http://127.0.0.1:18510/openapi.json
 ## 算法
 
 用边坐标除以 25、挪位量除以 1.5、压痕宽度除以 2、暗份额乘以 2 拼接特征。LOF 比较同一边的五个近邻和各自的可达距离密度，负因子不高于 −1.55 标作异常。追踪记录保存原迹摘要和逐点因子。复压是否交接以原边原点的实测而定。
+
+## 多离群点与基准世代
+
+一条封边可有多处离群，修好一处后按当前检测继续对下一处开单；同一开检基准上允许并存多张压校单（迁移 040 放开 `press_corrections.track_ref` 唯一约束）。
+
+- **开单只认当前离群点**：`POST /edges/{ref}/corrections` 只接受当前生效基准中 `flagged=true` 的点，并把开单时的基准世代冻结到 `press_corrections.opened_baseline_id`。
+- **复采沿原边原序**：`POST /corrections/{ref}/retest` 仍要求 side 与原边一致、points 与原折点坐标序列逐一对应；目标点移量须在 ±0.50 mm 内，其余点按**开单时基准快照**的移量验偏移（±0.25 mm），而不是按后来的基准。
+- **签单一起生效**：`POST /corrections/{ref}/sign` 在同一事务内取该单最新一次有序复采的移量，拼接原压痕宽度与暗份额重跑同一套 LOF，写入新基准世代（`fold_baselines`/`fold_baseline_points`）并镜像刷新 `fold_inspections`/`fold_outliers`，再把单置为 `signed`。检测抛错则整笔回滚，签单不生效、旧基准照用。
+- **同基准两单并发签发**：签单按封边行锁串行。先签的单发布新基准；后签的单得到 `409`（`code=sign_bounced_baseline_superseded`，单进入 `returned`），响应与 `GET /corrections/{ref}` 都带 `target_still_outlier`。目标在新基准中仍离群时，须沿原边原序重新复采（同一单可再交一次 attempt），对齐当前基准后再签；已不必须复采则不再要求。
+- **超时重试不新增签单**：对已 `signed` 的单重复 `POST /sign` 幂等返回原签单报告（`sign_replay=true`），不新增单、试次或基准，`signed_at` 与批准者不变。
+- **签单接口可查当时与新判结果**：`GET /corrections/{ref}` 返回 `baseline`（开单时基准及逐点分数）、`attempts`/`retests`（各次复采与逐点移量）、`signed_baseline`/`new_outliers`（本单签单新判出的基准与离群点）、`current_baseline`/`current_outliers`/`target_still_outlier`。另有 `GET /edges/{ref}/baselines` 列全部基准世代、`GET /corrections/{ref}/baseline` 查开单快照。
+

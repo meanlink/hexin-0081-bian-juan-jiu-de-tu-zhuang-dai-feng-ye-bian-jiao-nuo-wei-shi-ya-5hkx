@@ -4,6 +4,7 @@ from core.access import allow
 from core.db import transaction
 from core.jobs import enqueue
 from domain.archive import TrackForm, bag, register, track
+from domain.baselines import list_for_track
 from domain.inspections import inspection
 from domain.marks import FoldPoint, marks, record
 
@@ -48,3 +49,10 @@ def queue(ref: str, _user=Depends(allow("operator"))):
 def diagnose(ref: str, _user=Depends(allow())):
     with transaction() as conn:
         return inspection(conn, ref)
+
+
+@router.get("/edges/{ref}/baselines")
+def baseline_history(ref: str, _user=Depends(allow())):
+    with transaction() as conn:
+        track(conn, ref)
+        return {"track_ref": ref, "baselines": list_for_track(conn, ref)}
